@@ -13,7 +13,7 @@
     "scripts/download-openmobile-pilot.mjs"
   ],
   "scripts": {
-    "build": "node scripts/clean.mjs && tsc && node scripts/build-ui.mjs",
+    "build": "node scripts/clean.mjs && tsc",
     "test": "npm run build && tsx --test test/*.test.ts",
     "start": "tsx src/index.ts",
     "dev": "tsx --watch src/index.ts",
@@ -23,7 +23,6 @@
     "format:check": "prettier --check src/",
     "prepublishOnly": "npm run build",
     "test:live": "npm run build && tsx test/live-mcp-smoke.ts",
-    "preview:gallery": "npm run build && node scripts/preview-gallery.mjs",
     "pilot:download": "node scripts/download-openmobile-pilot.mjs",
     "test:library:offline": "npm run build && node scripts/verify-local-library.mjs",
     "benchmark:library": "npm run build && node scripts/benchmark-local-library.mjs",
@@ -44,15 +43,14 @@
   },
   "license": "ISC",
   "dependencies": {
-    "@modelcontextprotocol/ext-apps": "^1.7.5",
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "playwright-core": "^1.65.1",
     "sharp": "^0.35.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.15.3",
-    "esbuild": "^0.28.2",
     "eslint": "^10.1.0",
     "eslint-config-prettier": "^10.1.8",
     "prettier": "^3.8.1",

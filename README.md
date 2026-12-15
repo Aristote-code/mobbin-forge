@@ -61,15 +61,15 @@ References and capture metadata are supplied by the calling agent. Inspection is
 
 See [research tool inputs and workflow](docs/research-workflows.md) and [Agent Browser versus Playwright](docs/browser-tooling.md).
 
-## Independent 1.4 upgrade
+## Independent MCP features
 
 This server does not connect to Mobbin's official MCP or OAuth service. It keeps the existing website-session authentication and respects the responses and account permissions enforced by Mobbin.
 
 | Feature | Implementation | Verification |
 | --- | --- | --- |
-| Interactive screen gallery | Optional MCP Apps resource; text and inline images also work directly in Codex | Browser checks using cached references; live MCP resource/image checks |
+| Screen listings and details | Search returns text and metadata. Image detail calls return screenshots for inspection. | Verified through MCP tool calls |
 | Free-text screen and flow search | `query` on the existing search tools, using the website's standard search | Signed-in stdio MCP checks passed on 2026-11-16 |
-| Website sections | `mobbin_search_sections`, with queries, filters, images, and metadata | Signed-in search and full-resolution image download verified |
+| Website sections | `mobbin_search_sections`, with queries, filters, image URLs, and metadata | Signed-in search and full-resolution image download verified |
 | All saved | `mobbin_get_saved`; mobile apps, web apps, and website sections (`sites` bucket) | Signed-in empty and populated saved-item checks passed |
 | Collections | `mobbin_create_collection`, `mobbin_save_content`, and collection readback | Private temporary collection created, populated, read back, and removed; original saved items preserved |
 | Comments | `mobbin_get_comments` and `mobbin_add_comment` with plain text/reply support | Reading verified live; posting serialization and action discovery checked without posting a test message |
@@ -82,7 +82,7 @@ Search endpoints return fixed native batches. The server caches a search session
 
 Posting comments is an account-changing action and can notify workspace collaborators. The MCP only posts when explicitly requested with the user's supplied text. No test comments were posted during verification.
 
-MCP Apps hosts can render the gallery inside a conversation. Other clients still receive text and inline images. Gallery resources are bundled locally; no external JavaScript CDN is required.
+Claude and Codex browse results as text and request images separately with `mobbin_get_screen_detail`.
 
 The image tools also retain the app-by-app screen listing, Android taxonomy filters, full-size image resolution, and dominant-color extraction from the earlier version.
 
@@ -117,7 +117,9 @@ npm run build
 node /absolute/path/to/mobbin-forge/dist/index.js auth
 ```
 
-Follow prompts: open [mobbin.com](https://mobbin.com), log in, run `copy(document.cookie)` in browser console, paste into CLI. Session saved to `~/.mobbin-mcp/auth.json` (chmod 600), auto-refreshed. For env-var auth, see `CONTRIBUTING.md`.
+Run the command on a desktop with Google Chrome or Microsoft Edge installed. It opens an isolated window on [Mobbin’s sign-in page](https://mobbin.com/login). Complete sign-in in that window. If you choose email, enter Mobbin’s email code in the same window so the session is created there.
+
+The CLI closes the window, validates the session and saves it in `~/.mobbin-mcp/auth.json` with file permissions restricted to your user. Mobbin Forge refreshes this session for later calls. If Mobbin expires or revokes it, run the same command again.
 
 ### 3. Use this local build
 
@@ -156,7 +158,7 @@ claude mcp add mobbin -- node /absolute/path/to/mobbin-forge/dist/index.js
 }
 ```
 
-Restart your MCP client after configuration changes or this upgrade so it refreshes tool metadata and gallery resources. Rebuild with `npm run build` after editing source files.
+Restart your MCP client after configuration changes or this upgrade so it refreshes tool metadata. Rebuild with `npm run build` after editing source files.
 
 ## Verification
 
@@ -168,30 +170,14 @@ npm run format:check
 npm run test:live
 ```
 
-`test:live` is an opt-in network check using your stored Mobbin session. A fresh cookie is required; authentication validates the session before saving it. It exercises the stdio MCP connection, app lookup, first and last screen pages, full-size image responses, colors, flows, search, popular apps, collections listing, filters, website sections, saved items, comment reads, and account-capability reporting. If Deep Search is unavailable, it verifies the denial without running a paid/credit-consuming search. It also creates and removes isolated temporary local research records using a live image reference. It does not post comments, create Mobbin collections, or download every screenshot in the catalog.
-
-## Gallery preview
-
-```bash
-npm run preview:gallery
-```
-
-This developer preview binds only to `127.0.0.1:43190` and uses the real local MCP. It requires a valid website session. Its browser endpoint allows only read-only gallery calls.
-
-For UI checks using the three Duolingo images previously downloaded into this checkout:
-
-```bash
-npm run preview:gallery -- --cached
-```
-
-Cached mode is labeled clearly and does not demonstrate current signed-in search or write behavior. The downloaded images and browser artifacts stay in ignored `output/` folders.
+`test:live` is an opt-in network check using your stored Mobbin session. Run `auth` if the saved session has expired. It exercises the stdio MCP connection, app lookup, first and last screen pages, full-size image responses, colors, flows, search, popular apps, collections listing, filters, website sections, saved items, comment reads, and account-capability reporting. If Deep Search is unavailable, it verifies the denial without running a paid/credit-consuming search. It also creates and removes isolated temporary local research records using a live image reference. It does not post comments, create Mobbin collections, or download every screenshot in the catalog.
 
 ## Example prompts
 
 - "Show me how DoorDash and Uber Eats handle checkout flows"
 - "Pull up Duolingo's onboarding and walk me through the design decisions"
 - "Find login screens using bottom sheets and extract color palettes"
-- "Search for banking onboarding with a progress bar and show a gallery"
+- "Find banking onboarding screens with a progress bar and show the best matches"
 - "Find website pricing sections with a monthly/yearly toggle"
 - "Show all my saved website sections"
 - "Create a private collection named Checkout references"

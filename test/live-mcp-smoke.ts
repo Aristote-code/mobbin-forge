@@ -41,15 +41,10 @@ try {
       (prompt) => prompt.name === "mobbin_visual_reference_search",
     ),
   );
-  assert.equal(
-    (appScreens._meta?.ui as { resourceUri: string })?.resourceUri,
-    "ui://mobbin-forge/gallery.html",
-  );
-  const gallery = await client.readResource({ uri: "ui://mobbin-forge/gallery.html" });
-  assert.equal(gallery.contents[0].mimeType, "text/html;profile=mcp-app");
-  console.log(
-    `Discovered ${tools.length} MCP tools; gallery resource and complete screen listings available.`,
-  );
+  assert.ok(tools.every((tool) => !tool._meta?.ui));
+  assert.ok(!tools.some((tool) => tool.name === "mobbin_get_gallery_image"));
+  assert.equal(client.getServerCapabilities()?.resources, undefined);
+  console.log(`Discovered ${tools.length} agent tools with no gallery resource.`);
   const call = async (name: string, args: Record<string, unknown>) => {
     const result = await client.callTool({ name, arguments: args }, undefined, {
       timeout: 120_000,

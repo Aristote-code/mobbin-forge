@@ -6,12 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createLocalServer } from "../src/index.js";
 import { MobbinApiClient } from "../src/services/api-client.js";
 import { appPageScreenSchema } from "../src/services/schemas.js";
-import {
-  GalleryImages,
-  galleryResult,
-  GALLERY_URI,
-  type GalleryItem,
-} from "../src/services/gallery.js";
+import type { ScreenResultItem } from "../src/services/screen-results.js";
 
 const image = await sharp({
   create: { width: 1180, height: 2556, channels: 3, background: "green" },
@@ -39,54 +34,7 @@ function fakeClient() {
   return { client, downloads: () => downloads };
 }
 
-test("gallery shares image work, returns compact thumbnails, and retries failures", async () => {
-  const fake = fakeClient();
-  const images = new GalleryImages(fake.client);
-  const [a, b] = await Promise.all([images.get(url), images.get(url)]);
-  assert.equal(fake.downloads(), 1);
-  assert.deepEqual(a, b);
-  const metadata = await sharp(Buffer.from(a.thumbnail.split(",")[1], "base64")).metadata();
-  assert.ok(metadata.width! <= 320);
-  assert.ok(metadata.height! <= 700);
-  assert.equal(a.width, 1180);
-  assert.equal(a.image_url, url);
-  await assert.rejects(images.get(url + "missing"));
-  await assert.rejects(images.get(url + "missing"));
-  assert.equal(fake.downloads(), 3);
-});
-
-test("one unavailable preview does not erase the gallery or remaining images", async () => {
-  const fake = fakeClient();
-  const images = new GalleryImages(fake.client);
-  const items: GalleryItem[] = ["missing", "2", "3", "4"].map((id) => ({
-    id,
-    title: id,
-    app_name: "Test",
-    platform: "ios",
-    screen_url: url + id,
-    restricted: true,
-    patterns: [],
-    elements: [],
-  }));
-  const result = await galleryResult(
-    {
-      title: "Test",
-      items,
-      page_index: 0,
-      has_next_page: false,
-      tool: "mobbin_get_app_screens",
-      arguments: {},
-    },
-    "All four",
-    images,
-  );
-  assert.equal(result.content.filter((c) => c.type === "image").length, 2);
-  assert.equal((result.structuredContent!.items as GalleryItem[]).length, 4);
-  assert.equal(items[0].error, "missing");
-  assert.equal(fake.downloads(), 3);
-});
-
-test("MCP exposes app metadata, renders the bundled resource, and pages without hiding restricted screens", async () => {
+test("MCP lists screens without downloading images and returns a screenshot on request", async () => {
   const fake = fakeClient();
   const screens = Array.from({ length: 5 }, (_, index) =>
     appPageScreenSchema.parse({
@@ -110,7 +58,7 @@ test("MCP exposes app metadata, renders the bundled resource, and pages without 
   const server = await createLocalServer(fake.client);
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(b);
-  const client = new Client({ name: "gallery-test", version: "1" });
+  const client = new Client({ name: "screen-tools-test", version: "1" });
   await client.connect(a);
   try {
     const { tools } = await client.listTools();
@@ -121,18 +69,9 @@ test("MCP exposes app metadata, renders the bundled resource, and pages without 
       ),
     );
 
-    assert.equal(
-      (
-        tools.find((tool) => tool.name === "mobbin_get_app_screens")!._meta!.ui as {
-          resourceUri: string;
-        }
-      ).resourceUri,
-      GALLERY_URI,
-    );
-    const ui = await client.readResource({ uri: GALLERY_URI });
-    assert.equal(ui.contents[0].mimeType, "text/html;profile=mcp-app");
-    assert.ok("text" in ui.contents[0] && ui.contents[0].text.includes("Filter this page"));
-    assert.ok("text" in ui.contents[0] && !ui.contents[0].text.includes("/* GALLERY_SCRIPT */"));
+    assert.ok(tools.every((tool) => !tool._meta?.ui));
+    assert.ok(!tools.some((tool) => tool.name === "mobbin_get_gallery_image"));
+    assert.equal(client.getServerCapabilities()?.resources, undefined);
     const result = await client.callTool({
       name: "mobbin_get_app_screens",
       arguments: { app_id: "688f6e68-12be-4b63-80b7-8377c8482911", page_size: 2, page_index: 1 },
@@ -142,10 +81,22 @@ test("MCP exposes app metadata, renders the bundled resource, and pages without 
     assert.equal(data.total, 5);
     assert.equal(data.has_next_page, true);
     assert.deepEqual(
-      (data.items as GalleryItem[]).map((item) => item.id),
+      (data.items as ScreenResultItem[]).map((item) => item.id),
       ["2", "3"],
     );
-    assert.equal(result.content.filter((c) => c.type === "image").length, 2);
+    assert.equal(result.content.length, 1);
+    assert.equal(result.content[0].type, "text");
+    assert.equal(fake.downloads(), 0);
+    assert.equal(result._meta, undefined);
+    const detail = await client.callTool({
+      name: "mobbin_get_screen_detail",
+      arguments: { screen_url: url + "2" },
+    });
+    const fullImage = (detail.content as Array<{ type: string; data?: string }>).find(
+      (block) => block.type === "image",
+    );
+    assert.equal(fullImage?.data, image.toString("base64"));
+    assert.equal(fake.downloads(), 1);
     const last = await client.callTool({
       name: "mobbin_get_app_screens",
       arguments: { app_id: "688f6e68-12be-4b63-80b7-8377c8482911", page_size: 2, page_index: 2 },
