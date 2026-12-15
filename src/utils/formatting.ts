@@ -13,7 +13,7 @@ export function formatApps(apps: AppResult[]): string {
   if (apps.length === 0) return "No apps found.";
 
   const lines = apps.map((app, i) => {
-    const screens = app.previewScreens
+    const screens = (app.previewScreens ?? [])
       .slice(0, 2)
       .map((s) => s.screenUrl)
       .join("\n    ");

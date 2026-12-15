@@ -4,6 +4,7 @@ import {
   TOKEN_REFRESH_BUFFER_SECONDS,
   COOKIE_CHUNK_SIZE,
 } from "../constants.js";
+import { withRefreshLock } from "../utils/auth-store.js";
 import { anonKey } from "./anon-key.js";
 
 export interface SupabaseSession {
@@ -35,15 +36,18 @@ export class MobbinAuth {
   private rawCookie: string;
   private refreshPromise: Promise<void> | null = null;
   private onSessionRefreshed?: (session: SupabaseSession) => void;
+  private loadLatestSession?: () => SupabaseSession | null;
 
   private constructor(
     session: SupabaseSession,
     rawCookie: string,
     onSessionRefreshed?: (session: SupabaseSession) => void,
+    loadLatestSession?: () => SupabaseSession | null,
   ) {
     this.session = session;
     this.rawCookie = rawCookie;
     this.onSessionRefreshed = onSessionRefreshed;
+    this.loadLatestSession = loadLatestSession;
   }
 
   static fromCookie(rawCookie: string): MobbinAuth {
@@ -51,12 +55,28 @@ export class MobbinAuth {
     return new MobbinAuth(session, rawCookie);
   }
 
+  /**
+   * `loadLatestSession` lets several processes share one stored session.
+   * Supabase rotates the refresh token on every refresh, so a process that
+   * refreshes from its own stale in-memory copy fails with
+   * `refresh_token_already_used` once another process has refreshed.
+   */
   static fromSession(
     session: SupabaseSession,
     onSessionRefreshed?: (session: SupabaseSession) => void,
+    loadLatestSession?: () => SupabaseSession | null,
   ): MobbinAuth {
     const rawCookie = MobbinAuth.buildCookieString(session);
-    return new MobbinAuth(session, rawCookie, onSessionRefreshed);
+    return new MobbinAuth(session, rawCookie, onSessionRefreshed, loadLatestSession);
+  }
+
+  /** Adopt a stored session another process wrote, if it differs from ours. */
+  private adoptLatestSession(): boolean {
+    const latest = this.loadLatestSession?.();
+    if (!latest || latest.refresh_token === this.session.refresh_token) return false;
+    this.session = latest;
+    this.rawCookie = MobbinAuth.buildCookieString(latest);
+    return true;
   }
 
   /**
@@ -96,6 +116,28 @@ export class MobbinAuth {
   }
 
   private async doRefresh(): Promise<void> {
+    if (!this.loadLatestSession) return this.doRefreshUnlocked();
+    // Shared session: renew under a cross-process lock, re-reading the stored
+    // session first in case another process already renewed it.
+    return withRefreshLock(() => this.doRefreshUnlocked());
+  }
+
+  private async doRefreshUnlocked(): Promise<void> {
+    if (this.adoptLatestSession() && !this.isExpiringSoon()) return;
+    try {
+      await this.refreshWithCurrentToken();
+    } catch (err) {
+      // Another process may have rotated the token between our read and our call.
+      if (String(err).includes("refresh_token_already_used") && this.adoptLatestSession()) {
+        if (!this.isExpiringSoon()) return;
+        await this.refreshWithCurrentToken();
+        return;
+      }
+      throw err;
+    }
+  }
+
+  private async refreshWithCurrentToken(): Promise<void> {
     let res = await this.callRefreshEndpoint(anonKey.get());
 
     // Mobbin rotated their publishable key. Try to discover the new one and retry once.

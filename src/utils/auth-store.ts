@@ -24,3 +24,38 @@ export function writeStoredSession(session: SupabaseSession): void {
   fs.writeFileSync(tmp, JSON.stringify(session, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, AUTH_FILE);
 }
+
+const LOCK_DIR = path.join(AUTH_DIR, "refresh.lock");
+const LOCK_STALE_MS = 30_000;
+
+/**
+ * Run `fn` while holding a cross-process lock, so only one process at a time
+ * renews the shared Mobbin session. Supabase rotates the refresh token on every
+ * renewal; two processes renewing at once revokes the session.
+ */
+export async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  fs.mkdirSync(AUTH_DIR, { recursive: true });
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    try {
+      fs.mkdirSync(LOCK_DIR);
+      break;
+    } catch {
+      try {
+        if (Date.now() - fs.statSync(LOCK_DIR).mtimeMs > LOCK_STALE_MS) {
+          fs.rmSync(LOCK_DIR, { recursive: true, force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() > deadline) throw new Error("Timed out waiting for the Mobbin session refresh lock.");
+      await new Promise((r) => setTimeout(r, 200 + Math.random() * 300));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    fs.rmSync(LOCK_DIR, { recursive: true, force: true });
+  }
+}

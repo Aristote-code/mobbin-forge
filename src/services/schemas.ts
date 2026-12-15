@@ -73,7 +73,7 @@ export const appResultSchema = z
     keywords: z.array(z.string()).optional(),
     appVersionId: z.string(),
     appVersionPublishedAt: z.string(),
-    previewScreens: z.array(previewScreenSchema),
+    previewScreens: z.array(previewScreenSchema).nullable().optional(),
     previewVideoUrl: z.string().nullable().optional(),
     popularityMetric: z.number().optional(),
     trendingMetric: z.number().optional(),
